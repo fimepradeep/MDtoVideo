@@ -4,6 +4,10 @@
   "description": "Play a Markdown file like a narrated video — frames, read-along highlight, themes, sidebar outline, file tree, progress tracking. Fully offline.",
   "version": "0.0.1",
   "publisher": "pradeepdevananth",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/fimepradeep/MDtoVideo.git"
+  },
   "engines": {
     "vscode": "^1.85.0"
   },
