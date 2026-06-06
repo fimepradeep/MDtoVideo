@@ -1,0 +1,50 @@
+{
+  "name": "md-video-player",
+  "displayName": "MD to Video Player",
+  "description": "Play a Markdown file like a narrated video — frames, read-along highlight, themes, sidebar outline, file tree, progress tracking. Fully offline.",
+  "version": "0.0.1",
+  "publisher": "local-md-video",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Visualization",
+    "Education",
+    "Other"
+  ],
+  "keywords": [
+    "markdown",
+    "reader",
+    "text to speech",
+    "narration",
+    "offline"
+  ],
+  "activationEvents": [],
+  "main": "./extension.js",
+  "contributes": {
+    "commands": [
+      {
+        "command": "mdVideo.open",
+        "title": "MD to Video: Open Player",
+        "category": "MD to Video"
+      }
+    ],
+    "menus": {
+      "editor/title": [
+        {
+          "command": "mdVideo.open",
+          "when": "resourceExtname == .md",
+          "group": "navigation"
+        }
+      ],
+      "explorer/context": [
+        {
+          "command": "mdVideo.open",
+          "when": "resourceExtname == .md",
+          "group": "navigation"
+        }
+      ]
+    }
+  },
+  "license": "MIT"
+}

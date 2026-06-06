@@ -1,0 +1,1940 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>MD-as-Video Player — POC</title>
+<style>
+  /* ---------- Themes ---------- */
+  :root, [data-theme="dark"] {
+    --bg: #0e1116;
+    --panel: #161b22;
+    --panel2: #1c2330;
+    --border: #2a3340;
+    --text: #e6edf3;
+    --muted: #8b96a5;
+    --accent: #4c8dff;
+    --accent2: #2ea043;
+    --heading: #ffd479;
+    --code-bg: #0b0f14;
+    --code-text: #b9e6a0;
+    --stage-glow: #18222f;
+  }
+  [data-theme="claude"] {
+    --bg: #f0eee6;
+    --panel: #faf9f5;
+    --panel2: #ffffff;
+    --border: #e3ded2;
+    --text: #2b2a27;
+    --muted: #6b6961;
+    --accent: #c96442;
+    --accent2: #8a8458;
+    --heading: #b8502f;
+    --code-bg: #2b2a27;
+    --code-text: #e8e6dc;
+    --stage-glow: #f5f2e9;
+  }
+  [data-theme="light"] {
+    --bg: #ffffff;
+    --panel: #f4f6f8;
+    --panel2: #ffffff;
+    --border: #d8dee4;
+    --text: #1f2328;
+    --muted: #656d76;
+    --accent: #0969da;
+    --accent2: #1a7f37;
+    --heading: #9a6700;
+    --code-bg: #f6f8fa;
+    --code-text: #24292f;
+    --stage-glow: #eef2f6;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+    overflow: hidden;
+  }
+
+  /* ---------- Top bar ---------- */
+  header {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 16px;
+    background: var(--panel);
+    border-bottom: 1px solid var(--border);
+    flex-wrap: wrap;
+  }
+  header h1 {
+    font-size: 15px;
+    font-weight: 600;
+    margin: 0 8px 0 0;
+    color: var(--text);
+    white-space: nowrap;
+  }
+  header h1 span { color: var(--accent); }
+  .pickbtn {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    background: var(--accent);
+    color: #fff;
+    border: none;
+    border-radius: 6px;
+    padding: 7px 14px;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .pickbtn:hover { filter: brightness(1.1); }
+  .pickbtn input { display: none; }
+  .pickbtn-alt { background: var(--panel2); color: var(--text); border: 1px solid var(--border); }
+  .pickbtn-alt:hover { filter: none; border-color: var(--accent); }
+  select, .ctrl {
+    background: var(--panel2);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 6px 10px;
+    font-size: 13px;
+    max-width: 360px;
+  }
+  .hint { color: var(--muted); font-size: 12px; }
+  .spacer { flex: 1 1 auto; }
+  .theme-label { color: var(--muted); font-size: 12px; display: inline-flex; align-items: center; gap: 6px; }
+  .theme-label select { font-size: 12px; padding: 4px 8px; }
+
+  /* ---------- Stage ---------- */
+  main {
+    flex: 1 1 auto;
+    position: relative;
+    overflow: hidden;
+    display: flex;
+    flex-direction: row;
+    align-items: stretch;
+    justify-content: flex-start;
+    background:
+      radial-gradient(1200px 600px at 50% -10%, var(--stage-glow) 0%, var(--bg) 60%);
+    padding: 0;
+    min-height: 0;
+  }
+  /* ---------- Background presets (vector/gradient = tiny + crisp) ---------- */
+  main::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    pointer-events: none;
+    background-size: cover, 22px 22px, 22px 22px;
+    background-position: center;
+    opacity: 0;
+    transition: opacity .25s ease;
+  }
+  main > .side, main > .content-wrap, main > .side-reveal { position: relative; z-index: 1; }
+  main[data-bg="aurora"]::before { opacity: .55; background-image:
+    linear-gradient(125deg, #1a2a6c 0%, #3a1c71 38%, #b21f66 70%, #fdbb2d 100%); }
+  main[data-bg="sunset"]::before { opacity: .55; background-image:
+    linear-gradient(160deg, #0f2027 0%, #203a43 35%, #2c5364 60%, #ff7e5f 100%); }
+  main[data-bg="ocean"]::before { opacity: .55; background-image:
+    linear-gradient(160deg, #000428 0%, #004e92 60%, #2b8eff 100%); }
+  main[data-bg="forest"]::before { opacity: .55; background-image:
+    linear-gradient(160deg, #0b2818 0%, #134e2a 45%, #2e7d4f 80%, #a8e063 100%); }
+  main[data-bg="dusk"]::before { opacity: .55; background-image:
+    linear-gradient(160deg, #20002c 0%, #41295a 45%, #2f0743 75%, #6d327d 100%); }
+  main[data-bg="ember"]::before { opacity: .55; background-image:
+    linear-gradient(160deg, #0f0c29 0%, #302b63 45%, #8e2de2 75%, #ff512f 100%); }
+  main[data-bg="mesh"]::before { opacity: .5; background-image:
+    radial-gradient(40% 50% at 18% 22%, #5b2c9e88 0%, transparent 60%),
+    radial-gradient(45% 55% at 82% 28%, #1f6f8b88 0%, transparent 60%),
+    radial-gradient(50% 60% at 50% 92%, #b21f6688 0%, transparent 60%); }
+  main[data-bg="grid"]::before { opacity: .5; background-image:
+    linear-gradient(var(--border) 1px, transparent 1px),
+    linear-gradient(90deg, var(--border) 1px, transparent 1px);
+    background-size: 26px 26px, 26px 26px; }
+  main[data-bg="dots"]::before { opacity: .55; background-image:
+    radial-gradient(var(--border) 1.4px, transparent 1.5px);
+    background-size: 20px 20px; }
+  main[data-bg="paper"]::before { opacity: .45; background-image:
+    linear-gradient(var(--border) 1px, transparent 1px),
+    linear-gradient(90deg, var(--border) 1px, transparent 1px),
+    linear-gradient(var(--border) 1px, transparent 1px),
+    linear-gradient(90deg, var(--border) 1px, transparent 1px);
+    background-size: 100px 100px, 100px 100px, 20px 20px, 20px 20px; }
+  /* keep text legible: slightly stronger on light themes */
+  [data-theme="light"] main[data-bg]:not([data-bg="none"])::before,
+  [data-theme="claude"] main[data-bg]:not([data-bg="none"])::before { opacity: .35; }
+  /* ---------- Sidebar (Contents + Files, collapsible) ---------- */
+  .side {
+    flex: 0 0 280px;
+    width: 280px;
+    border-right: 1px solid var(--border);
+    background: var(--panel);
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+  .side.hidden { display: none; }
+  .side-head {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    padding: 8px 10px;
+    border-bottom: 1px solid var(--border);
+  }
+  .side-tabs { display: flex; gap: 4px; }
+  .side-tab {
+    background: var(--panel2);
+    color: var(--muted);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 5px 10px;
+    font-size: 15px;
+    line-height: 1;
+    cursor: pointer;
+  }
+  .side-tab:hover { color: var(--text); border-color: var(--accent); }
+  .side-tab.active { color: #fff; background: var(--accent); border-color: var(--accent); }
+  .side-collapse, .side-reveal {
+    background: var(--panel2);
+    color: var(--muted);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 5px 9px;
+    font-size: 14px;
+    line-height: 1;
+    cursor: pointer;
+  }
+  .side-collapse:hover, .side-reveal:hover { color: var(--text); border-color: var(--accent); }
+  /* completion ring (CSS conic-gradient = tiny, no libs) */
+  .ring {
+    --p: 0;
+    position: relative;
+    width: 30px; height: 30px;
+    border-radius: 50%;
+    margin-left: auto;
+    background: conic-gradient(var(--accent) calc(var(--p) * 1%), var(--border) 0);
+    display: inline-grid;
+    place-items: center;
+    flex: 0 0 auto;
+  }
+  .ring[hidden] { display: none; }
+  .ring::after {
+    content: "";
+    position: absolute;
+    inset: 3px;
+    border-radius: 50%;
+    background: var(--panel);
+  }
+  .ring.done { background: var(--accent2); }
+  .ring-num {
+    position: relative;
+    z-index: 1;
+    font-size: 9px;
+    font-weight: 700;
+    color: var(--text);
+    font-variant-numeric: tabular-nums;
+  }
+  .ring.done .ring-num { color: #fff; }
+  /* small ticks / per-file mini progress */
+  .tick { color: var(--accent2); font-size: 12px; flex: 0 0 auto; }
+  .toc-item .tick { margin-left: 6px; }
+  .file-pct {
+    flex: 0 0 auto;
+    font-size: 10px;
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+    min-width: 26px;
+    text-align: right;
+  }
+  .side-reveal {
+    position: absolute;
+    top: 10px;
+    left: 10px;
+    z-index: 20;
+    width: 34px;
+    height: 34px;
+    padding: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 16px;
+    border-radius: 8px;
+    background: var(--panel);
+    box-shadow: 0 2px 10px rgba(0,0,0,.25);
+  }
+  .side-reveal.hidden { display: none; }
+  .side-panel {
+    flex: 1 1 auto;
+    overflow-y: auto;
+    padding: 8px 8px 16px;
+  }
+  .side-panel.hidden { display: none; }
+  #panelFilesWrap { flex: 1 1 auto; display: flex; flex-direction: column; min-height: 0; }
+  #panelFilesWrap.hidden { display: none; }
+  .files-sort {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    padding: 8px 10px;
+    border-bottom: 1px solid var(--border);
+  }
+  .files-sort .fs-label { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .5px; margin-right: 2px; }
+  .fs-btn, .fs-dir {
+    background: var(--panel2);
+    color: var(--muted);
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    padding: 4px 9px;
+    font-size: 12px;
+    cursor: pointer;
+  }
+  .fs-btn:hover, .fs-dir:hover { color: var(--text); border-color: var(--accent); }
+  .fs-btn.active { color: #fff; background: var(--accent); border-color: var(--accent); }
+  .fs-dir { margin-left: auto; min-width: 26px; }
+  .files-tree { flex: 1 1 auto; overflow-y: auto; padding: 8px; }
+  /* outline items */
+  .toc-item {
+    display: flex;
+    align-items: center;
+    width: 100%;
+    text-align: left;
+    background: none;
+    border: none;
+    color: var(--text);
+    font-size: 13px;
+    line-height: 1.35;
+    padding: 6px 10px;
+    border-radius: 6px;
+    cursor: pointer;
+    border-left: 2px solid transparent;
+  }
+  .toc-item .toc-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1 1 auto; }
+  .toc-item:hover { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+  .toc-item.active {
+    background: color-mix(in srgb, var(--accent) 18%, transparent);
+    border-left-color: var(--accent);
+    color: var(--accent);
+    font-weight: 600;
+  }
+  .toc-item.lvl1 { font-weight: 700; }
+  .toc-item.lvl2 { padding-left: 18px; }
+  .toc-item.lvl3 { padding-left: 30px; color: var(--muted); }
+  .toc-item.lvl4, .toc-item.lvl5, .toc-item.lvl6 { padding-left: 42px; color: var(--muted); font-size: 12px; }
+  .toc-empty { color: var(--muted); font-size: 12px; padding: 12px 10px; }
+  /* files tree */
+  .tree-folder { margin: 0; }
+  .tree-row {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    width: 100%;
+    text-align: left;
+    background: none;
+    border: none;
+    color: var(--text);
+    font-size: 13px;
+    line-height: 1.4;
+    padding: 5px 8px;
+    border-radius: 6px;
+    cursor: pointer;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .tree-row:hover { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+  .tree-row.dir { color: var(--text); font-weight: 600; }
+  .tree-row.file { color: var(--muted); }
+  .tree-row.file.active { background: color-mix(in srgb, var(--accent) 20%, transparent); color: var(--accent); font-weight: 600; }
+  .tree-row .tw { flex: 0 0 14px; text-align: center; color: var(--muted); font-size: 10px; }
+  .tree-row .ti { flex: 0 0 16px; text-align: center; }
+  .tree-row .tn { overflow: hidden; text-overflow: ellipsis; }
+  .tree-children { margin-left: 12px; border-left: 1px solid var(--border); }
+  .tree-children.collapsed { display: none; }
+  .content-wrap {
+    flex: 1 1 auto;
+    position: relative;
+    display: flex;
+    min-width: 0;
+    min-height: 0;
+  }
+  .stage {
+    width: 100%;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: safe center;
+    gap: 22px;
+    text-align: left;
+    padding: 40px max(40px, 6vw);
+    overflow-y: auto;
+  }
+  .frame-img-wrap {
+    flex: 0 1 auto;
+    max-height: 52%;
+    display: none;
+    align-items: center;
+    justify-content: center;
+  }
+  .frame-img-wrap.show { display: flex; }
+  .frame-img-wrap img {
+    max-height: 100%;
+    max-width: 100%;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    box-shadow: 0 8px 40px rgba(0,0,0,.5);
+    object-fit: contain;
+  }
+  .frame-text {
+    --zoom: 1;
+    font-size: calc(22px * var(--zoom));
+    line-height: 1.7;
+    font-weight: 400;
+    max-width: 1100px;
+    letter-spacing: .2px;
+    overflow-wrap: break-word;
+    text-align: left;
+  }
+  .frame-text.doc { width: 100%; max-width: 1040px; margin: 0 auto; }
+  .frame-text .pg-h {
+    color: var(--heading);
+    font-weight: 700;
+    line-height: 1.35;
+    margin: 26px 0 10px;
+    transition: background .15s ease;
+    border-radius: 6px;
+  }
+  .frame-text .pg-h1 { font-size: calc(34px * var(--zoom)); border-bottom: 2px solid var(--border); padding-bottom: 12px; }
+  .frame-text .pg-h2 { font-size: calc(30px * var(--zoom)); border-bottom: 1px solid var(--border); padding-bottom: 8px; }
+  .frame-text .pg-h3 { font-size: calc(25px * var(--zoom)); }
+  .frame-text .pg-h4, .frame-text .pg-h5, .frame-text .pg-h6 { font-size: calc(22px * var(--zoom)); }
+  .frame-text .pg-h:first-child { margin-top: 0; }
+  .frame-text .pg-p {
+    font-size: calc(22px * var(--zoom));
+    line-height: 1.7;
+    margin: 0 0 16px;
+    transition: background .15s ease;
+    border-radius: 6px;
+  }
+  .frame-text .pg-list {
+    font-size: calc(22px * var(--zoom));
+    line-height: 1.65;
+    margin: 0 0 16px;
+    padding-left: 30px;
+    transition: background .15s ease;
+    border-radius: 6px;
+  }
+  .frame-text .pg-list li { margin: 0 0 8px; padding-left: 4px; }
+  .frame-text .pg-table-wrap {
+    margin: 0 0 18px;
+    overflow-x: auto;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    transition: background .15s ease;
+  }
+  .frame-text .pg-table {
+    border-collapse: collapse;
+    width: 100%;
+    font-size: calc(18px * var(--zoom));
+  }
+  .frame-text .pg-table th,
+  .frame-text .pg-table td {
+    border: 1px solid var(--border);
+    padding: 9px 14px;
+    text-align: left;
+    vertical-align: top;
+    line-height: 1.5;
+  }
+  .frame-text .pg-table thead th {
+    background: var(--panel2);
+    color: var(--heading);
+    font-weight: 700;
+  }
+  .frame-text .pg-table tbody tr:nth-child(even) {
+    background: color-mix(in srgb, var(--text) 4%, transparent);
+  }
+  .frame-text strong { font-weight: 700; color: var(--text); }
+  .frame-text em { font-style: italic; }
+  .frame-text .pg-mark {
+    background: color-mix(in srgb, var(--accent) 35%, transparent);
+    color: inherit;
+    padding: 1px 3px;
+    border-radius: 3px;
+  }
+  .frame-text code.ic {
+    font-family: "SF Mono", Menlo, Consolas, monospace;
+    font-size: .9em;
+    background: var(--code-bg);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 1px 5px;
+    color: var(--code-text);
+  }
+  .frame-text .pg-code {
+    font-family: "SF Mono", Menlo, Consolas, monospace;
+    font-size: calc(16px * var(--zoom));
+    background: var(--code-bg);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px 20px;
+    white-space: pre-wrap;
+    color: var(--code-text);
+    margin: 0 0 16px;
+    overflow: auto;
+  }
+  /* read-along highlight */
+  .frame-text .reading {
+    background: color-mix(in srgb, var(--accent) 16%, transparent);
+    box-shadow: -10px 0 0 color-mix(in srgb, var(--accent) 16%, transparent),
+                 10px 0 0 color-mix(in srgb, var(--accent) 16%, transparent);
+  }
+  .frame-text .pg-h.reading { background: color-mix(in srgb, var(--accent) 14%, transparent); box-shadow: none; }
+  .frame-text.heading {
+    color: var(--heading);
+    font-weight: 700;
+    font-size: 30px;
+    line-height: 1.35;
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 12px;
+  }
+  .frame-text.code {
+    font-family: "SF Mono", Menlo, Consolas, monospace;
+    font-size: 16px;
+    text-align: left;
+    background: var(--code-bg);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 18px 22px;
+    white-space: pre-wrap;
+    color: var(--code-text);
+    max-width: 1100px;
+    overflow: auto;
+  }
+  .frame-text .spoken { background: rgba(76,141,255,.28); border-radius: 3px; }
+  .hidden { display: none !important; }
+  #voiceSelect { padding: 3px 6px; }
+
+  /* ---------- Searchable voice picker ---------- */
+  .voice-combo { position: relative; display: inline-flex; align-items: center; gap: 6px; }
+  .voice-combo .vlabel { color: var(--muted); font-size: 12px; }
+  .voice-btn {
+    background: var(--panel2);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 5px 10px;
+    font-size: 12px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 150px;
+    max-width: 230px;
+    justify-content: space-between;
+  }
+  .voice-btn:hover { border-color: var(--accent); }
+  .voice-btn #voiceCurrent { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .voice-btn .caret { color: var(--muted); font-size: 10px; }
+  .voice-pop {
+    position: absolute;
+    bottom: calc(100% + 6px);
+    left: 0;
+    width: 280px;
+    max-width: 80vw;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    box-shadow: 0 10px 40px rgba(0,0,0,.45);
+    padding: 8px;
+    z-index: 50;
+  }
+  .voice-search {
+    width: 100%;
+    background: var(--panel2);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 7px 10px;
+    font-size: 13px;
+    outline: none;
+    margin-bottom: 6px;
+  }
+  .voice-search:focus { border-color: var(--accent); }
+  .voice-list { max-height: 260px; overflow-y: auto; }
+  .voice-item {
+    padding: 7px 9px;
+    border-radius: 5px;
+    font-size: 13px;
+    cursor: pointer;
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+  }
+  .voice-item:hover { background: color-mix(in srgb, var(--accent) 14%, transparent); }
+  .voice-item.selected { background: color-mix(in srgb, var(--accent) 22%, transparent); }
+  .voice-item .vi-name { color: var(--text); }
+  .voice-item .vi-lang { color: var(--muted); font-size: 11px; }
+  .voice-item .vi-name .star { color: var(--accent); }
+  .voice-empty { color: var(--muted); font-size: 12px; padding: 10px 9px; text-align: center; }
+  .placeholder {
+    color: var(--muted);
+    font-size: 18px;
+    max-width: 560px;
+    line-height: 1.7;
+  }
+  .placeholder code {
+    background: var(--panel2);
+    padding: 2px 6px;
+    border-radius: 4px;
+    color: var(--accent);
+  }
+  .kicker {
+    position: absolute;
+    top: 14px;
+    left: 18px;
+    font-size: 12px;
+    color: var(--muted);
+    letter-spacing: .5px;
+    text-transform: uppercase;
+  }
+
+  /* ---------- Controls ---------- */
+  footer {
+    flex: 0 0 auto;
+    background: var(--panel);
+    border-top: 1px solid var(--border);
+    padding: 10px 16px 14px;
+  }
+  .progress-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  .time { font-variant-numeric: tabular-nums; font-size: 12px; color: var(--muted); min-width: 96px; }
+  .time .total { color: var(--text); }
+  input[type="range"].seek {
+    flex: 1 1 auto;
+    -webkit-appearance: none;
+    appearance: none;
+    height: 6px;
+    border-radius: 4px;
+    background: var(--border);
+    cursor: pointer;
+    outline: none;
+  }
+  input[type="range"].seek::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 15px; height: 15px;
+    border-radius: 50%;
+    background: var(--accent);
+    border: 2px solid #fff;
+  }
+  .buttons-row {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 14px;
+    margin-top: 12px;
+    flex-wrap: wrap;
+  }
+  .btn {
+    background: var(--panel2);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 9px 14px;
+    font-size: 14px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 46px;
+    justify-content: center;
+  }
+  .btn:hover:not(:disabled) { border-color: var(--accent); }
+  .btn:disabled { opacity: .4; cursor: not-allowed; }
+  .btn.play {
+    background: var(--accent2);
+    border-color: var(--accent2);
+    color: #fff;
+    font-weight: 700;
+    min-width: 64px;
+    font-size: 18px;
+  }
+  .meta-row {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 18px;
+    margin-top: 10px;
+    flex-wrap: wrap;
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .meta-row label { display: inline-flex; align-items: center; gap: 6px; }
+  .meta-row .rateval { color: var(--text); min-width: 30px; text-align: right; }
+  .zoom-ctrl { display: inline-flex; align-items: center; gap: 6px; }
+  .zoom-btn {
+    background: var(--panel2);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    padding: 3px 8px;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .zoom-btn:hover { border-color: var(--accent); }
+  .zoomval { color: var(--text); min-width: 38px; text-align: center; font-variant-numeric: tabular-nums; }
+  .frame-count { font-variant-numeric: tabular-nums; color: var(--text); }
+  input[type="range"].rate { width: 120px; }
+</style>
+</head>
+<body data-theme="dark">
+  <header>
+    <h1>MD &rarr; <span>Video</span></h1>
+    <label class="pickbtn">
+      📄 File
+      <input type="file" id="fileInput" accept=".md,.markdown,text/markdown,text/plain" />
+    </label>
+    <label class="pickbtn pickbtn-alt">
+      📁 Folder
+      <input type="file" id="folderInput" webkitdirectory directory multiple />
+    </label>
+    <span class="hint" id="folderHint">Pick a single .md file, or a folder of .md files.</span>
+    <span class="spacer"></span>
+    <label class="theme-label">Background
+      <select id="bgSelect" class="ctrl" title="Background" aria-label="Background">
+        <option value="none">None</option>
+        <option value="aurora">Aurora</option>
+        <option value="sunset">Sunset</option>
+        <option value="ocean">Ocean</option>
+        <option value="forest">Forest</option>
+        <option value="dusk">Dusk</option>
+        <option value="ember">Ember</option>
+        <option value="mesh">Mesh</option>
+        <option value="grid">Grid</option>
+        <option value="dots">Dots</option>
+        <option value="paper">Graph paper</option>
+      </select>
+    </label>
+    <label class="theme-label">Theme
+      <select id="themeSelect" class="ctrl" title="Theme" aria-label="Theme">
+        <option value="dark">Dark</option>
+        <option value="claude">Claude</option>
+        <option value="light">Light</option>
+      </select>
+    </label>
+  </header>
+
+  <main>
+    <aside class="side hidden" id="side" aria-label="Sidebar">
+      <div class="side-head">
+        <div class="side-tabs">
+          <button type="button" class="side-tab active" id="tabContents" title="Contents (outline of current file)" aria-label="Contents">☰</button>
+          <button type="button" class="side-tab" id="tabFiles" title="Files (folder structure)" aria-label="Files">🗂</button>
+        </div>
+        <span class="ring" id="overallRing" title="Overall completion" hidden><span class="ring-num" id="overallNum">0%</span></span>
+        <button type="button" class="side-collapse" id="sideCollapse" title="Collapse sidebar" aria-label="Collapse sidebar">⟨</button>
+      </div>
+      <nav class="side-panel" id="panelContents"></nav>
+      <div class="side-panel hidden" id="panelFilesWrap">
+        <div class="files-sort" id="filesSort">
+          <span class="fs-label">Sort</span>
+          <button type="button" class="fs-btn active" id="sortName" title="Sort by name">Name</button>
+          <button type="button" class="fs-btn" id="sortDate" title="Sort by date modified">Date</button>
+          <button type="button" class="fs-dir" id="sortDir" title="Toggle ascending / descending">▲</button>
+        </div>
+        <nav class="files-tree" id="panelFiles"></nav>
+      </div>
+    </aside>
+    <button type="button" class="side-reveal hidden" id="sideReveal" title="Show sidebar" aria-label="Show sidebar">📑</button>
+    <div class="content-wrap">
+      <div class="kicker" id="kicker"></div>
+      <div class="stage" id="stage">
+        <div class="placeholder" id="placeholder">
+          <p>👋 This plays a Markdown file like a video.</p>
+          <p>1. Click <strong>📄 File</strong> for one file, or <strong>📁 Folder</strong> to load a whole folder of <code>.md</code> files.<br>
+             2. Press <strong>Play</strong> — your system voice narrates while each "frame" of text appears in sync.</p>
+        </div>
+        <div class="frame-img-wrap" id="frameImgWrap"><img id="frameImg" alt="frame" /></div>
+        <div class="frame-text hidden" id="frameText"></div>
+      </div>
+    </div>
+  </main>
+
+  <footer>
+    <div class="progress-row">
+      <span class="time"><span id="curTime">0:00</span> / <span class="total" id="totTime">0:00</span></span>
+      <input type="range" class="seek" id="seek" min="0" max="1000" value="0" step="1" title="Seek" aria-label="Seek" disabled />
+    </div>
+    <div class="buttons-row">
+      <button class="btn" id="prevBtn" title="Previous frame" disabled>⏮</button>
+      <button class="btn play" id="playBtn" title="Play / Pause" disabled>▶</button>
+      <button class="btn" id="nextBtn" title="Next frame" disabled>⏭</button>
+    </div>
+    <div class="meta-row">
+      <span class="frame-count">Frame <span id="frameNow">0</span> / <span id="frameTot">0</span></span>
+      <div class="voice-combo" id="voiceCombo">
+        <span class="vlabel">🔊 Voice</span>
+        <button type="button" class="voice-btn" id="voiceBtn" aria-haspopup="listbox" aria-expanded="false">
+          <span id="voiceCurrent">Default</span><span class="caret">▾</span>
+        </button>
+        <div class="voice-pop hidden" id="voicePop" role="listbox">
+          <input type="text" id="voiceSearch" class="voice-search" placeholder="Search voices…" aria-label="Search voices" />
+          <div class="voice-list" id="voiceList"></div>
+        </div>
+      </div>
+      <label class="speed-label">⚡ Speed
+        <input type="range" class="rate" id="rate" min="0.5" max="2" step="0.1" value="1" />
+        <span class="rateval" id="rateVal">1.0x</span>
+      </label>
+      <span class="zoom-ctrl">🔍 Zoom
+        <button type="button" class="zoom-btn" id="zoomOut" title="Decrease font size" aria-label="Zoom out">A−</button>
+        <span class="zoomval" id="zoomVal">100%</span>
+        <button type="button" class="zoom-btn" id="zoomIn" title="Increase font size" aria-label="Zoom in">A+</button>
+      </span>
+    </div>
+  </footer>
+
+<script>
+"use strict";
+(function () {
+  // ---------------- State ----------------
+  const state = {
+    files: new Map(),     // lowercased relative path -> File
+    objectUrls: [],       // for cleanup
+    frames: [],           // { kind:'heading'|'text'|'code', text, image }
+    durations: [],        // seconds per frame
+    starts: [],           // cumulative start time per frame
+    total: 0,
+    idx: 0,
+    playing: false,
+    rate: 1,
+    voice: null,
+    frameTimer: null,     // interval for progress within a frame
+    frameElapsed: 0,      // seconds elapsed in current frame
+    frameTickMs: 100,
+    speechGen: 0,         // generation token to invalidate stale speech callbacks
+    readingBlock: -1,     // index of the block currently highlighted while reading
+    keepAlive: null,      // interval that resumes Chrome speech to avoid cutoff
+    toc: [],              // [{ level, text, frame }] for the sidebar outline
+    mdFiles: [],          // [{ path, name, file }] markdown files from a folder pick
+    currentKey: null,     // path of the .md currently playing (for files-tree highlight)
+    sideTab: "contents",  // "contents" | "files"
+    sortBy: "name",       // "name" | "date"
+    sortAsc: true,        // ascending vs descending
+    zoom: 1,              // frame-text font scale (zoom control)
+    progress: new Map(),  // path -> { done:Set(frameIdx), total:N } completion tracking
+    flatOrder: [],        // file paths in current sidebar display order (for auto-next)
+  };
+
+  const WORDS_PER_SEC = 2.7; // approx TTS pace at rate 1.0
+  const MIN_FRAME_SEC = 1.4;
+  const TARGET_CHARS = 600;  // soft cap of on-screen text per frame
+  const PAGE_CHARS = 1500;   // target chars to fill one full-screen document page
+
+  // ---------------- DOM ----------------
+  const $ = (id) => document.getElementById(id);
+  const fileInput = $("fileInput");
+  const folderInput = $("folderInput");
+  const folderHint = $("folderHint");
+  const stage = $("stage");
+  const placeholder = $("placeholder");
+  const frameText = $("frameText");
+  const frameImgWrap = $("frameImgWrap");
+  const frameImg = $("frameImg");
+  const kicker = $("kicker");
+  const seek = $("seek");
+  const curTime = $("curTime");
+  const totTime = $("totTime");
+  const playBtn = $("playBtn");
+  const prevBtn = $("prevBtn");
+  const nextBtn = $("nextBtn");
+  const frameNow = $("frameNow");
+  const frameTot = $("frameTot");
+  const sideEl = $("side");
+  const sideReveal = $("sideReveal");
+  const sideCollapse = $("sideCollapse");
+  const tabContents = $("tabContents");
+  const tabFiles = $("tabFiles");
+  const panelContents = $("panelContents");
+  const panelFiles = $("panelFiles");
+  const panelFilesWrap = $("panelFilesWrap");
+  const sortName = $("sortName");
+  const sortDate = $("sortDate");
+  const sortDir = $("sortDir");
+  const tocList = panelContents; // outline renders into the Contents panel
+  const voiceBtn = $("voiceBtn");
+  const voiceCurrent = $("voiceCurrent");
+  const voicePop = $("voicePop");
+  const voiceSearch = $("voiceSearch");
+  const voiceList = $("voiceList");
+  const rate = $("rate");
+  const rateVal = $("rateVal");
+  const themeSelect = $("themeSelect");
+  const bgSelect = $("bgSelect");
+  const mainEl = document.querySelector("main");
+
+  // ---------------- Theme ----------------
+  themeSelect.addEventListener("change", () => {
+    document.body.setAttribute("data-theme", themeSelect.value);
+  });
+
+  // ---------------- Background preset ----------------
+  mainEl.setAttribute("data-bg", "none");
+  bgSelect.addEventListener("change", () => {
+    mainEl.setAttribute("data-bg", bgSelect.value);
+  });
+
+  // ---------------- Sidebar (tabs + collapse) ----------------
+  function showSidebar(show) {
+    sideEl.classList.toggle("hidden", !show);
+    sideReveal.classList.toggle("hidden", show);
+  }
+  function setSideTab(tab) {
+    state.sideTab = tab;
+    const isContents = tab === "contents";
+    tabContents.classList.toggle("active", isContents);
+    tabFiles.classList.toggle("active", !isContents);
+    panelContents.classList.toggle("hidden", !isContents);
+    panelFilesWrap.classList.toggle("hidden", isContents);
+    // ensure the sidebar is visible whenever there is something to show
+    if (state.toc.length || state.mdFiles.length) showSidebar(true);
+  }
+  tabContents.addEventListener("click", () => setSideTab("contents"));
+  tabFiles.addEventListener("click", () => setSideTab("files"));
+  sideCollapse.addEventListener("click", () => showSidebar(false));
+  sideReveal.addEventListener("click", () => showSidebar(true));
+
+  // files sort controls
+  function setSort(by) {
+    if (state.sortBy === by) { state.sortAsc = !state.sortAsc; }
+    else { state.sortBy = by; state.sortAsc = true; }
+    sortName.classList.toggle("active", state.sortBy === "name");
+    sortDate.classList.toggle("active", state.sortBy === "date");
+    sortDir.textContent = state.sortAsc ? "▲" : "▼";
+    sortDir.title = state.sortAsc ? "Ascending (click for descending)" : "Descending (click for ascending)";
+    renderFilesTree();
+  }
+  sortName.addEventListener("click", () => setSort("name"));
+  sortDate.addEventListener("click", () => setSort("date"));
+  sortDir.addEventListener("click", () => { state.sortAsc = !state.sortAsc; sortDir.textContent = state.sortAsc ? "▲" : "▼"; renderFilesTree(); });
+
+  // ---------------- Voices (searchable picker) ----------------
+  let allVoices = [];
+  function setVoice(v) {
+    state.voice = v || null;
+    voiceCurrent.textContent = v ? `${v.name} (${v.lang})` : "Default";
+  }
+  function renderVoiceList(filter) {
+    const q = (filter || "").trim().toLowerCase();
+    const matches = allVoices.filter((v) =>
+      !q || v.name.toLowerCase().includes(q) || v.lang.toLowerCase().includes(q)
+    );
+    voiceList.innerHTML = "";
+    if (!matches.length) {
+      const e = document.createElement("div");
+      e.className = "voice-empty";
+      e.textContent = "No voices match.";
+      voiceList.appendChild(e);
+      return;
+    }
+    for (const v of matches) {
+      const item = document.createElement("div");
+      item.className = "voice-item" + (state.voice && state.voice.voiceURI === v.voiceURI ? " selected" : "");
+      item.setAttribute("role", "option");
+      const star = v.default ? '<span class="star">★ </span>' : "";
+      item.innerHTML = `<span class="vi-name">${star}${escapeHtml(v.name)}</span><span class="vi-lang">${escapeHtml(v.lang)}${v.localService ? "" : " · online"}</span>`;
+      item.addEventListener("click", () => {
+        setVoice(v);
+        closeVoicePop();
+        renderVoiceList(voiceSearch.value);
+      });
+      voiceList.appendChild(item);
+    }
+  }
+  function openVoicePop() {
+    voicePop.classList.remove("hidden");
+    voiceBtn.setAttribute("aria-expanded", "true");
+    voiceSearch.value = "";
+    renderVoiceList("");
+    voiceSearch.focus();
+  }
+  function closeVoicePop() {
+    voicePop.classList.add("hidden");
+    voiceBtn.setAttribute("aria-expanded", "false");
+  }
+  voiceBtn.addEventListener("click", () => {
+    voicePop.classList.contains("hidden") ? openVoicePop() : closeVoicePop();
+  });
+  voiceSearch.addEventListener("input", () => renderVoiceList(voiceSearch.value));
+  voiceSearch.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") { closeVoicePop(); voiceBtn.focus(); }
+    if (e.key === "Enter") {
+      const first = voiceList.querySelector(".voice-item");
+      if (first) first.click();
+    }
+  });
+  document.addEventListener("click", (e) => {
+    if (!voicePop.classList.contains("hidden") && !e.target.closest("#voiceCombo")) closeVoicePop();
+  });
+
+  function loadVoices() {
+    const voices = window.speechSynthesis.getVoices();
+    if (!voices.length) return;
+    allVoices = voices.slice();
+    if (!state.voice) {
+      // prefer "Samantha" if installed, else default, else first English, else first
+      let pick = voices.find((v) => /samantha/i.test(v.name));
+      if (!pick) pick = voices.find((v) => v.default);
+      if (!pick) pick = voices.find((v) => /^en/i.test(v.lang));
+      if (!pick) pick = voices[0];
+      setVoice(pick || null);
+    } else {
+      setVoice(state.voice);
+    }
+  }
+  if ("speechSynthesis" in window) {
+    loadVoices();
+    window.speechSynthesis.onvoiceschanged = loadVoices;
+    // Some embedded webviews (e.g. VS Code's built-in Simple Browser) expose
+    // speechSynthesis but never load OS voices and stay silent. If no voices
+    // appear shortly, hint the user to open in a real browser. Narration still
+    // works everywhere voices are available; this only shows a notice.
+    setTimeout(() => {
+      if (!allVoices.length && !window.speechSynthesis.getVoices().length) {
+        folderHint.textContent = "🔇 No system voices here (VS Code's built-in browser blocks them). Open this file in Safari/Chrome for narration — text & controls still work.";
+      }
+    }, 1500);
+  } else {
+    folderHint.textContent = "⚠️ This browser has no speechSynthesis — narration disabled.";
+  }
+
+  // ---------------- File loading ----------------
+  fileInput.addEventListener("change", async (e) => {
+    const file = (e.target.files || [])[0];
+    if (!file) return;
+    state.objectUrls.forEach((u) => URL.revokeObjectURL(u));
+    state.objectUrls = [];
+    state.files.clear();
+    state.mdFiles = [];
+    renderFilesTree();           // clears files panel (single-file mode)
+    state.currentKey = file.name;
+    const text = await file.text();
+    folderHint.textContent = `Loaded: ${file.name}`;
+    kicker.textContent = file.name;
+    loadMarkdown(text, "");
+    setSideTab("contents");
+  });
+
+  // Folder pick: index every file, list .md files in a folder tree, auto-open the first.
+  folderInput.addEventListener("change", async (e) => {
+    const all = Array.from(e.target.files || []);
+    if (!all.length) return;
+    state.objectUrls.forEach((u) => URL.revokeObjectURL(u));
+    state.objectUrls = [];
+    state.files.clear();
+    state.mdFiles = [];
+    for (const f of all) {
+      const rel = (f.webkitRelativePath || f.name);
+      state.files.set(rel.toLowerCase(), f);
+      if (/\.(md|markdown)$/i.test(rel)) state.mdFiles.push({ path: rel, name: f.name, file: f });
+    }
+    state.mdFiles.sort((a, b) => a.path.localeCompare(b.path));
+    renderFilesTree();
+    const root = all[0].webkitRelativePath ? all[0].webkitRelativePath.split("/")[0] : "folder";
+    folderHint.textContent = `${root}: ${state.mdFiles.length} markdown file(s)`;
+    if (state.mdFiles.length) {
+      setSideTab("files");
+      await openMdFromFolder(state.mdFiles[0]);
+    } else {
+      showSidebar(true);
+    }
+  });
+
+  async function openMdFromFolder(entry) {
+    state.currentKey = entry.path;
+    const text = await entry.file.text();
+    const baseDir = entry.path.includes("/") ? entry.path.slice(0, entry.path.lastIndexOf("/") + 1).toLowerCase() : "";
+    folderHint.textContent = `Loaded: ${entry.name}`;
+    kicker.textContent = entry.path;
+    loadMarkdown(text, baseDir);
+    highlightActiveFile();
+  }
+
+  // ---------------- Files tree ----------------
+  function buildTree(entries) {
+    const root = { dirs: new Map(), files: [] };
+    for (const entry of entries) {
+      const parts = entry.path.split("/");
+      let node = root;
+      for (let i = 0; i < parts.length - 1; i++) {
+        const seg = parts[i];
+        if (!node.dirs.has(seg)) node.dirs.set(seg, { dirs: new Map(), files: [] });
+        node = node.dirs.get(seg);
+      }
+      node.files.push(entry);
+    }
+    return root;
+  }
+  function renderFilesTree() {
+    panelFiles.innerHTML = "";
+    if (!state.mdFiles.length) {
+      const e = document.createElement("div");
+      e.className = "toc-empty";
+      e.textContent = "Pick a folder to list .md files here.";
+      panelFiles.appendChild(e);
+      return;
+    }
+    const tree = buildTree(state.mdFiles);
+    state.flatOrder = [];   // rebuild display order for auto-next
+    // sort folders by name; sort files by chosen key + direction (same group structure)
+    const dirMul = state.sortAsc ? 1 : -1;
+    const sortDirs = (names) => names.sort((a, b) => dirMul * a.localeCompare(b));
+    const sortFiles = (files) => files.slice().sort((a, b) => {
+      let r;
+      if (state.sortBy === "date") {
+        r = (a.file.lastModified || 0) - (b.file.lastModified || 0);
+        if (r === 0) r = a.name.localeCompare(b.name);
+      } else {
+        r = a.name.localeCompare(b.name);
+      }
+      return dirMul * r;
+    });
+    const renderNode = (node, container) => {
+      // folders first (sorted by name + direction), then files (by chosen key)
+      for (const name of sortDirs([...node.dirs.keys()])) {
+        const child = node.dirs.get(name);
+        const wrap = document.createElement("div");
+        wrap.className = "tree-folder";
+        const row = document.createElement("button");
+        row.type = "button";
+        row.className = "tree-row dir";
+        row.innerHTML = `<span class="tw">▾</span><span class="ti">📁</span><span class="tn"></span>`;
+        row.querySelector(".tn").textContent = name;
+        const kids = document.createElement("div");
+        kids.className = "tree-children";
+        row.addEventListener("click", () => {
+          const collapsed = kids.classList.toggle("collapsed");
+          row.querySelector(".tw").textContent = collapsed ? "▸" : "▾";
+        });
+        wrap.appendChild(row);
+        wrap.appendChild(kids);
+        container.appendChild(wrap);
+        renderNode(child, kids);
+      }
+      for (const entry of sortFiles(node.files)) {
+        state.flatOrder.push(entry.path);
+        const row = document.createElement("button");
+        row.type = "button";
+        row.className = "tree-row file";
+        row.dataset.path = entry.path;
+        row.innerHTML = `<span class="tw"></span><span class="ti">📄</span><span class="tn"></span><span class="file-pct"></span><span class="tick" hidden>✓</span>`;
+        row.querySelector(".tn").textContent = entry.name;
+        row.title = entry.path + (entry.file.lastModified ? ` — ${new Date(entry.file.lastModified).toLocaleString()}` : "");
+        row.addEventListener("click", () => openMdFromFolder(entry));
+        container.appendChild(row);
+      }
+    };
+    renderNode(tree, panelFiles);
+    highlightActiveFile();
+    updateProgressUIBadges();
+  }
+  function highlightActiveFile() {
+    panelFiles.querySelectorAll(".tree-row.file").forEach((el) => {
+      el.classList.toggle("active", el.dataset.path === state.currentKey);
+    });
+  }
+
+  // ---------------- Completion tracking ----------------
+  function progEntry(path) {
+    let e = state.progress.get(path);
+    if (!e) { e = { done: new Set(), total: 0 }; state.progress.set(path, e); }
+    return e;
+  }
+  function filePct(path) {
+    const e = state.progress.get(path);
+    if (!e || !e.total) return 0;
+    return Math.round((e.done.size / e.total) * 100);
+  }
+  function fileComplete(path) {
+    const e = state.progress.get(path);
+    return !!(e && e.total && e.done.size >= e.total);
+  }
+  function overallPct() {
+    // average across all known files (folder mode) or just current file
+    const paths = state.mdFiles.length ? state.mdFiles.map((f) => f.path) : (state.currentKey ? [state.currentKey] : []);
+    if (!paths.length) return 0;
+    let sum = 0;
+    for (const p of paths) sum += filePct(p);
+    return Math.round(sum / paths.length);
+  }
+  // mark a frame fully heard (only called on natural completion, never on skip)
+  function markFrameDone(idx) {
+    if (!state.currentKey) return;
+    const e = progEntry(state.currentKey);
+    e.done.add(idx);
+    updateProgressUIBadges();
+  }
+  function updateProgressUIBadges() {
+    const e = state.currentKey ? state.progress.get(state.currentKey) : null;
+    // TOC ticks: a heading is done when its frame is in the done set
+    tocList.querySelectorAll(".toc-item").forEach((el) => {
+      const fr = parseInt(el.dataset.frame, 10);
+      const tk = el.querySelector(".tick");
+      if (tk) tk.hidden = !(e && e.done.has(fr));
+    });
+    // files tree: per-file % + tick
+    panelFiles.querySelectorAll(".tree-row.file").forEach((el) => {
+      const path = el.dataset.path;
+      const pct = filePct(path);
+      const done = fileComplete(path);
+      const pctEl = el.querySelector(".file-pct");
+      const tkEl = el.querySelector(".tick");
+      if (done) {
+        if (pctEl) pctEl.textContent = "";
+        if (tkEl) tkEl.hidden = false;
+      } else {
+        if (pctEl) pctEl.textContent = pct ? pct + "%" : "";
+        if (tkEl) tkEl.hidden = true;
+      }
+    });
+    // overall ring
+    const ring = document.getElementById("overallRing");
+    const num = document.getElementById("overallNum");
+    if (ring && num) {
+      const hasData = state.mdFiles.length || state.currentKey;
+      ring.hidden = !hasData;
+      const op = overallPct();
+      ring.style.setProperty("--p", op);
+      ring.classList.toggle("done", op >= 100);
+      num.textContent = op + "%";
+    }
+  }
+
+  // ---------------- Markdown parsing -> frames ----------------
+  function resolveImage(src, baseDir) {
+    // src may be relative like ../sessions/x/screenshots/frame_0042.jpg
+    let clean = src.split("#")[0].split("?")[0].trim().toLowerCase();
+    // build candidate by normalising against baseDir
+    const candidates = [];
+    candidates.push(normalizePath(baseDir + clean));
+    candidates.push(clean.replace(/^\.\//, ""));
+    // match by trailing filename across all files
+    const fname = clean.substring(clean.lastIndexOf("/") + 1);
+    for (const c of candidates) {
+      if (state.files.has(c)) return makeUrl(state.files.get(c));
+    }
+    // fallback: any file whose path ends with the (longest) trailing portion
+    let best = null, bestLen = -1;
+    for (const [path, f] of state.files) {
+      if (path.endsWith("/" + fname) || path === fname || path.endsWith(clean.replace(/^(\.\.\/)+/, ""))) {
+        if (path.length > bestLen) { best = f; bestLen = path.length; }
+      }
+    }
+    return best ? makeUrl(best) : null;
+  }
+  function makeUrl(file) {
+    const u = URL.createObjectURL(file);
+    state.objectUrls.push(u);
+    return u;
+  }
+  function normalizePath(p) {
+    const parts = p.split("/");
+    const out = [];
+    for (const part of parts) {
+      if (part === "" || part === ".") continue;
+      if (part === "..") { out.pop(); continue; }
+      out.push(part);
+    }
+    return out.join("/");
+  }
+
+  function splitSentences(paragraph) {
+    // split on sentence boundaries, keep it simple & safe
+    const raw = paragraph
+      .replace(/\s+/g, " ")
+      .trim()
+      .match(/[^.!?]+[.!?]+(?:["')\]]+)?|\S[^.!?]*$/g);
+    const sentences = raw ? raw.map((s) => s.trim()).filter(Boolean) : [];
+    // group small sentences so each frame is reasonably full but not huge
+    const groups = [];
+    let buf = "";
+    for (const s of sentences) {
+      if (!buf) { buf = s; }
+      else if ((buf + " " + s).length <= TARGET_CHARS) { buf += " " + s; }
+      else { groups.push(buf); buf = s; }
+      if (buf.length >= TARGET_CHARS) { groups.push(buf); buf = ""; }
+    }
+    if (buf) groups.push(buf);
+    return groups;
+  }
+
+  function escapeHtml(s) {
+    return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  }
+
+  // allow only safe CSS color tokens (hex, rgb/rgba, named)
+  function sanitizeColor(c) {
+    if (!c) return null;
+    c = c.trim();
+    return /^[#a-zA-Z0-9(),.%\s]+$/.test(c) ? c : null;
+  }
+
+  // Inline markdown -> HTML (bold/italic/code/strike/links) + a small whitelist of
+  // raw HTML (<mark> highlight, <br>). Underscores are only treated as italics at
+  // word boundaries so identifiers like knowledge_base survive.
+  function inlineToHtml(s) {
+    let h = escapeHtml(s);
+    h = h.replace(/`([^`]+)`/g, '<code class="ic">$1</code>');
+    h = h.replace(/(\*\*|__)(.+?)\1/g, "<strong>$2</strong>");
+    h = h.replace(/(^|[\s(])\*(?!\s)([^*]+?)\*(?=[\s).,!?:;]|$)/g, "$1<em>$2</em>");
+    h = h.replace(/(^|[\s(])_(?!\s)([^_]+?)_(?=[\s).,!?:;]|$)/g, "$1<em>$2</em>");
+    h = h.replace(/~~(.+?)~~/g, "<del>$1</del>");
+    h = h.replace(/\[([^\]]+)\]\(([^)]+)\)/g, "$1"); // links -> plain text (no nav)
+    // restore <br>
+    h = h.replace(/&lt;br\s*\/?&gt;/gi, "<br>");
+    // restore <mark ...>...</mark> as a styled highlight
+    h = h.replace(/&lt;mark\b([\s\S]*?)&gt;([\s\S]*?)&lt;\/mark&gt;/gi, (m, attrs, inner) => {
+      let bg = null;
+      const sm = attrs.match(/background-color:\s*([^;"']+)/i);
+      if (sm) bg = sanitizeColor(sm[1]);
+      if (!bg) { const dm = attrs.match(/data-color="([^"]+)"/i); if (dm) bg = sanitizeColor(dm[1]); }
+      const style = bg ? ` style="background-color:${bg};color:inherit;"` : "";
+      return `<mark class="pg-mark"${style}>${inner}</mark>`;
+    });
+    return h;
+  }
+
+  // Inline markdown -> plain text for narration.
+  function inlineToText(s) {
+    return s
+      .replace(/<\/?mark[^>]*>/gi, "")
+      .replace(/<br\s*\/?>/gi, " ")
+      .replace(/!\[[^\]]*\]\([^)]*\)/g, " ")
+      .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+      .replace(/`([^`]+)`/g, "$1")
+      .replace(/(\*\*|__)(.+?)\1/g, "$2")
+      .replace(/(^|[\s(])\*(?!\s)([^*]+?)\*(?=[\s).,!?:;]|$)/g, "$1$2")
+      .replace(/(^|[\s(])_(?!\s)([^_]+?)_(?=[\s).,!?:;]|$)/g, "$1$2")
+      .replace(/~~(.+?)~~/g, "$1")
+      .trim();
+  }
+
+  function loadMarkdown(md, baseDir) {
+    stopSpeech();
+    const lines = md.replace(/\r\n/g, "\n").split("\n");
+    const pages = [];
+    let stickyImage = null;
+    let cur = null;
+    let i = 0;
+
+    const newPage = () => {
+      cur = { blocks: [], chars: 0, image: stickyImage };
+      pages.push(cur);
+    };
+    const ensurePage = () => { if (!cur) newPage(); };
+    // weight of a block (used when migrating trailing headings to a new page)
+    const blockWeight = (b) => {
+      if (b.type === "heading") return (b.speech || "").length + 90;
+      return (b.speech || "").length + 30;
+    };
+    // pushBlock for CONTENT (para/list/code/table). If adding it overflows the
+    // current page, start a new page — but carry any trailing heading(s) with it
+    // so a heading never gets separated from the content it introduces.
+    const pushBlock = (block, weight) => {
+      ensurePage();
+      if (cur.blocks.length && cur.chars + weight > PAGE_CHARS) {
+        // pull trailing heading(s) off the current page to keep them with content
+        const carried = [];
+        while (cur.blocks.length && cur.blocks[cur.blocks.length - 1].type === "heading") {
+          const hb = cur.blocks.pop();
+          cur.chars -= blockWeight(hb);
+          carried.unshift(hb);
+        }
+        newPage();
+        for (const hb of carried) { cur.blocks.push(hb); cur.chars += blockWeight(hb); }
+      }
+      cur.blocks.push(block);
+      cur.chars += weight;
+      if (!cur.image) cur.image = stickyImage;
+    };
+    const addHeading = (text, level) => {
+      ensurePage();
+      // start a fresh page only when the current one is essentially full; otherwise
+      // the heading stays and pushBlock will carry it forward if its content overflows
+      if (cur.blocks.length && cur.chars > PAGE_CHARS - 120) newPage();
+      cur.blocks.push({ type: "heading", level, html: inlineToHtml(text), speech: inlineToText(text) });
+      cur.chars += text.length + 90;
+      if (!cur.image) cur.image = stickyImage;
+    };
+    const addPara = (text) => {
+      const speech = inlineToText(text);
+      pushBlock({ type: "para", html: inlineToHtml(text), speech }, text.length + 30);
+    };
+    const addList = (items, ordered) => {
+      const itemObjs = items.map((t) => ({ html: inlineToHtml(t), speech: inlineToText(t) }));
+      const speech = itemObjs.map((o) => o.speech).join(". ");
+      const weight = items.reduce((a, t) => a + t.length + 24, 0);
+      pushBlock({ type: "list", ordered, items: itemObjs, speech }, weight);
+    };
+    const addCode = (text) => {
+      pushBlock({ type: "code", text, speech: "Code block on screen." }, Math.min(text.length, 700));
+    };
+    const splitRow = (line) => {
+      let s = line.trim().replace(/^\|/, "").replace(/\|$/, "");
+      return s.split("|").map((c) => c.trim());
+    };
+    const addTable = (headers, rows) => {
+      const head = headers.map((c) => inlineToHtml(c));
+      const body = rows.map((r) => r.map((c) => inlineToHtml(c)));
+      // read tables like normal content: header cells, then each row's cells,
+      // no "Columns:" preamble and no repeating the column name on every cell.
+      const headLine = headers.map((c) => inlineToText(c)).filter(Boolean).join(", ");
+      const rowLines = rows.map((r) =>
+        r.map((c) => inlineToText(c)).filter(Boolean).join(", ")
+      ).filter(Boolean);
+      const speech = [headLine, ...rowLines].filter(Boolean).join(". ") + ".";
+      const weight = (rows.length + 1) * 90 + 60;
+      pushBlock({ type: "table", head, body, speech }, weight);
+    };
+
+    // strip YAML front-matter, surface title
+    let title = null;
+    if (lines[0] && lines[0].trim() === "---") {
+      let j = 1;
+      const fm = [];
+      while (j < lines.length && lines[j].trim() !== "---") { fm.push(lines[j]); j++; }
+      for (const l of fm) {
+        const m = l.match(/^title:\s*(.+)$/i);
+        if (m) title = m[1].replace(/^["']|["']$/g, "").trim();
+      }
+      i = j + 1;
+    }
+    if (title) addHeading(title, 1);
+
+    let para = [];
+    let list = null; // { ordered, items: [] }
+    const flushPara = () => {
+      if (para.length) {
+        const text = para.join(" ").replace(/\s+/g, " ").trim();
+        para = [];
+        if (text) addPara(text);
+      }
+    };
+    const flushList = () => {
+      if (list && list.items.length) addList(list.items, list.ordered);
+      list = null;
+    };
+    const flushAll = () => { flushPara(); flushList(); };
+
+    while (i < lines.length) {
+      let line = lines[i];
+      const trimmed = line.trim();
+
+      // fenced code block
+      if (/^```/.test(trimmed)) {
+        flushAll();
+        const fence = trimmed.slice(0, 3);
+        const code = [];
+        i++;
+        while (i < lines.length && lines[i].trim().indexOf(fence) !== 0) {
+          code.push(lines[i]);
+          i++;
+        }
+        i++; // skip closing fence
+        const codeText = code.join("\n").replace(/\s+$/, "");
+        if (codeText.trim()) addCode(codeText);
+        continue;
+      }
+
+      // standalone image line -> update sticky image
+      const imgMatch = trimmed.match(/^!\[[^\]]*\]\(([^)]+)\)/);
+      if (imgMatch) {
+        flushAll();
+        const url = resolveImage(imgMatch[1], baseDir);
+        if (url) stickyImage = url;
+        i++;
+        continue;
+      }
+
+      // heading
+      const h = trimmed.match(/^(#{1,6})\s+(.*)$/);
+      if (h) {
+        flushAll();
+        const htext = h[2].replace(/\s*#+\s*$/, "").trim();
+        if (htext) addHeading(htext, h[1].length);
+        i++;
+        continue;
+      }
+
+      // markdown table: header row + separator row (| --- | --- |)
+      if (/^\|?.*\|.*$/.test(trimmed) && trimmed.includes("|") &&
+          i + 1 < lines.length && /^\|?[\s:|-]*-[\s:|-]*\|?$/.test(lines[i + 1].trim()) &&
+          lines[i + 1].includes("-")) {
+        flushAll();
+        const headers = splitRow(lines[i]);
+        i += 2; // skip header + separator
+        const rows = [];
+        while (i < lines.length && lines[i].includes("|") && lines[i].trim() !== "") {
+          rows.push(splitRow(lines[i]));
+          i++;
+        }
+        addTable(headers, rows);
+        continue;
+      }
+
+      // list item (unordered or ordered)
+      const ul = trimmed.match(/^[-*+]\s+(.*)$/);
+      const ol = trimmed.match(/^(\d+)[.)]\s+(.*)$/);
+      if (ul || ol) {
+        flushPara();
+        const ordered = !!ol;
+        const itemText = (ul ? ul[1] : ol[2]).trim();
+        if (!list || list.ordered !== ordered) { flushList(); list = { ordered, items: [] }; }
+        list.items.push(itemText);
+        i++;
+        continue;
+      }
+
+      // blank line ends paragraph + list
+      if (trimmed === "") { flushAll(); i++; continue; }
+
+      // horizontal rule
+      if (/^(\*{3,}|-{3,}|_{3,})$/.test(trimmed)) { flushAll(); i++; continue; }
+
+      // continuation of a list item (indented text under a bullet)
+      if (list && /^\s+\S/.test(line)) {
+        list.items[list.items.length - 1] += " " + trimmed;
+        i++;
+        continue;
+      }
+
+      // normal text line -> paragraph (blockquote marker stripped)
+      flushList();
+      para.push(trimmed.replace(/^>\s?/, ""));
+      i++;
+    }
+    flushAll();
+
+    if (!pages.length) {
+      addPara("(This markdown file has no readable content.)");
+    }
+
+    // build combined speech + char ranges (for read-along highlight) per page
+    for (const p of pages) {
+      let combined = "";
+      p.ranges = [];
+      p.blocks.forEach((b, bi) => {
+        const seg = (b.speech || "").trim();
+        if (!seg) return;
+        if (combined) combined += ". ";
+        const start = combined.length;
+        combined += seg;
+        p.ranges.push({ start, end: combined.length, bi });
+      });
+      p.speech = combined;
+    }
+
+    // build the table-of-contents outline from heading blocks
+    state.toc = [];
+    pages.forEach((p, fi) => {
+      p.blocks.forEach((b) => {
+        if (b.type === "heading") {
+          state.toc.push({ level: b.level || 2, text: b.speech || "", frame: fi });
+        }
+      });
+    });
+    renderToc();
+
+    state.frames = pages;
+    // register completion total for this file (keep prior "done" set if reloaded)
+    if (state.currentKey) {
+      const e = progEntry(state.currentKey);
+      e.total = pages.length;
+    }
+    buildTimeline();
+    state.idx = 0;
+    enableControls(true);
+    renderFrame(0);
+    updateProgressUIBadges();
+  }
+
+  // ---------------- Table of contents ----------------
+  function renderToc() {
+    tocList.innerHTML = "";
+    if (!state.toc.length) {
+      const e = document.createElement("div");
+      e.className = "toc-empty";
+      e.textContent = "No headings in this file.";
+      tocList.appendChild(e);
+      if (!state.mdFiles.length) showSidebar(false);
+      return;
+    }
+    showSidebar(true);
+    state.toc.forEach((t, i) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = `toc-item lvl${Math.min(Math.max(t.level, 1), 6)}`;
+      btn.title = t.text;
+      btn.dataset.frame = t.frame;
+      btn.dataset.tocIdx = i;
+      const label = document.createElement("span");
+      label.className = "toc-label";
+      label.textContent = t.text;
+      const tick = document.createElement("span");
+      tick.className = "tick";
+      tick.hidden = true;
+      tick.textContent = "✓";
+      btn.appendChild(label);
+      btn.appendChild(tick);
+      btn.addEventListener("click", () => goTo(t.frame, true));
+      tocList.appendChild(btn);
+    });
+    updateProgressUIBadges();
+  }
+  function updateTocActive() {
+    const items = tocList.querySelectorAll(".toc-item");
+    let activeIdx = -1;
+    state.toc.forEach((t, i) => { if (t.frame <= state.idx) activeIdx = i; });
+    items.forEach((el, i) => {
+      const on = i === activeIdx;
+      el.classList.toggle("active", on);
+      if (on) el.scrollIntoView({ block: "nearest" });
+    });
+  }
+
+  // ---------------- Timeline ----------------
+  function estimateDuration(frame) {
+    const words = (frame.speech || "").split(/\s+/).filter(Boolean).length;
+    const sec = words / (WORDS_PER_SEC * state.rate);
+    return Math.max(MIN_FRAME_SEC, sec + 0.5);
+  }
+  function buildTimeline() {
+    state.durations = state.frames.map(estimateDuration);
+    state.starts = [];
+    let acc = 0;
+    for (const d of state.durations) { state.starts.push(acc); acc += d; }
+    state.total = acc;
+    totTime.textContent = fmt(state.total);
+    frameTot.textContent = state.frames.length;
+  }
+
+  // ---------------- Rendering ----------------
+  function renderFrame(idx) {
+    if (idx < 0) idx = 0;
+    if (idx >= state.frames.length) idx = state.frames.length - 1;
+    state.idx = idx;
+    const f = state.frames[idx];
+
+    placeholder.style.display = "none";
+    frameText.classList.remove("hidden");
+    frameText.className = "frame-text doc";
+    frameText.innerHTML = (f.blocks || []).map((b, bi) => {
+      if (b.type === "heading") {
+        const lv = Math.min(Math.max(b.level || 2, 1), 6);
+        return `<div class="pg-h pg-h${lv}" data-b="${bi}">${b.html}</div>`;
+      }
+      if (b.type === "code") {
+        return `<pre class="pg-code" data-b="${bi}">${escapeHtml(b.text)}</pre>`;
+      }
+      if (b.type === "list") {
+        const tag = b.ordered ? "ol" : "ul";
+        const items = b.items.map((it) => `<li>${it.html}</li>`).join("");
+        return `<${tag} class="pg-list" data-b="${bi}">${items}</${tag}>`;
+      }
+      if (b.type === "table") {
+        const thead = `<tr>${b.head.map((c) => `<th>${c}</th>`).join("")}</tr>`;
+        const tbody = b.body.map((r) => `<tr>${r.map((c) => `<td>${c}</td>`).join("")}</tr>`).join("");
+        return `<div class="pg-table-wrap" data-b="${bi}"><table class="pg-table"><thead>${thead}</thead><tbody>${tbody}</tbody></table></div>`;
+      }
+      return `<p class="pg-p" data-b="${bi}">${b.html}</p>`;
+    }).join("");
+    frameText.scrollTop = 0;
+    state.readingBlock = -1;
+
+    if (f.image) {
+      frameImg.src = f.image;
+      frameImgWrap.classList.add("show");
+    } else {
+      frameImgWrap.classList.remove("show");
+      frameImg.removeAttribute("src");
+    }
+
+    frameNow.textContent = idx + 1;
+    updateProgressUI();
+    updateTocActive();
+  }
+
+  function highlightBlock(bi) {
+    if (bi === state.readingBlock) return;
+    state.readingBlock = bi;
+    const prev = frameText.querySelector(".reading");
+    if (prev) prev.classList.remove("reading");
+    if (bi == null || bi < 0) return;
+    const el = frameText.querySelector(`[data-b="${bi}"]`);
+    if (el) {
+      el.classList.add("reading");
+      const r = el.getBoundingClientRect();
+      const cr = frameText.getBoundingClientRect();
+      if (r.bottom > cr.bottom - 20 || r.top < cr.top + 20) {
+        el.scrollIntoView({ block: "nearest", behavior: "smooth" });
+      }
+    }
+  }
+  function updateProgressUI() {
+    const cur = (state.starts[state.idx] || 0) + state.frameElapsed;
+    curTime.textContent = fmt(cur);
+    const ratio = state.total > 0 ? cur / state.total : 0;
+    seek.value = Math.round(ratio * 1000);
+  }
+
+  function fmt(sec) {
+    sec = Math.max(0, Math.floor(sec));
+    const m = Math.floor(sec / 60);
+    const s = sec % 60;
+    return m + ":" + String(s).padStart(2, "0");
+  }
+
+  // ---------------- Playback engine ----------------
+  // Speak a frame block-by-block. Each block is a short utterance, so Chrome's
+  // ~15s single-utterance cutoff never truncates a long page; we advance to the
+  // next frame only after the LAST block of the current frame finishes.
+  function speakCurrent() {
+    if (!("speechSynthesis" in window)) { autoAdvanceByTimer(); return; }
+    const f = state.frames[state.idx];
+    const myGen = ++state.speechGen;
+    window.speechSynthesis.cancel();
+    const blocks = (f.blocks || []).filter((b) => (b.speech || "").trim());
+    if (!blocks.length) { autoAdvanceByTimer(); return; }
+    startFrameTicker();
+    startKeepAlive();
+    speakBlockSeq(f, blocks, 0, myGen);
+  }
+
+  function speakBlockSeq(f, blocks, bIdx, myGen) {
+    if (myGen !== state.speechGen || !state.playing) return;
+    if (bIdx >= blocks.length) { goNextAuto(); return; }
+    const block = blocks[bIdx];
+    // highlight the block being read (map back to its real index in f.blocks)
+    highlightBlock(f.blocks.indexOf(block));
+    const u = new SpeechSynthesisUtterance(block.speech);
+    if (state.voice) u.voice = state.voice;
+    u.rate = state.rate;
+    u.onend = () => {
+      if (myGen !== state.speechGen || !state.playing) return;
+      speakBlockSeq(f, blocks, bIdx + 1, myGen);
+    };
+    u.onerror = () => {
+      if (myGen !== state.speechGen || !state.playing) return;
+      speakBlockSeq(f, blocks, bIdx + 1, myGen); // skip failed block, keep going
+    };
+    setTimeout(() => {
+      if (myGen !== state.speechGen) return;
+      window.speechSynthesis.speak(u);
+    }, 20);
+  }
+
+  // Chrome pauses long synthesis after ~15s; periodic resume() keeps it alive.
+  function startKeepAlive() {
+    stopKeepAlive();
+    state.keepAlive = setInterval(() => {
+      if (!state.playing) return;
+      if ("speechSynthesis" in window && window.speechSynthesis.speaking) {
+        window.speechSynthesis.resume();
+      }
+    }, 9000);
+  }
+  function stopKeepAlive() {
+    if (state.keepAlive) { clearInterval(state.keepAlive); state.keepAlive = null; }
+  }
+
+  function startFrameTicker() {
+    stopFrameTicker();
+    state.frameElapsed = 0;
+    const dur = state.durations[state.idx] || MIN_FRAME_SEC;
+    state.frameTimer = setInterval(() => {
+      if (!state.playing) return;
+      state.frameElapsed += state.frameTickMs / 1000;
+      if (state.frameElapsed > dur) state.frameElapsed = dur;
+      updateProgressUI();
+    }, state.frameTickMs);
+  }
+  function stopFrameTicker() {
+    if (state.frameTimer) { clearInterval(state.frameTimer); state.frameTimer = null; }
+  }
+  // used when speechSynthesis is unavailable / errors / nothing to read
+  function autoAdvanceByTimer() {
+    stopFrameTicker();
+    const myGen = state.speechGen;
+    const dur = (state.durations[state.idx] || MIN_FRAME_SEC) * 1000;
+    state.frameTimer = setTimeout(() => {
+      if (state.playing && myGen === state.speechGen) goNextAuto();
+    }, dur);
+    // still tick progress
+    const started = Date.now();
+    const tick = setInterval(() => {
+      if (!state.playing || myGen !== state.speechGen) { clearInterval(tick); return; }
+      state.frameElapsed = (Date.now() - started) / 1000;
+      updateProgressUI();
+      if (state.frameElapsed * 1000 >= dur) clearInterval(tick);
+    }, state.frameTickMs);
+  }
+
+  function goNextAuto() {
+    // current frame finished naturally (not skipped) -> mark it complete
+    markFrameDone(state.idx);
+    if (state.idx >= state.frames.length - 1) {
+      // reached end of this file
+      const wasPlaying = state.playing;
+      pause();
+      state.frameElapsed = state.durations[state.idx] || 0;
+      updateProgressUI();
+      // auto-play the next file in the current sidebar sort order (folder mode)
+      if (wasPlaying) maybeAutoPlayNext();
+      return;
+    }
+    renderFrame(state.idx + 1);
+    if (state.playing) speakCurrent();
+  }
+
+  function getNextFileEntry() {
+    if (!state.flatOrder.length || !state.currentKey) return null;
+    const i = state.flatOrder.indexOf(state.currentKey);
+    if (i < 0 || i >= state.flatOrder.length - 1) return null;
+    const nextPath = state.flatOrder[i + 1];
+    return state.mdFiles.find((f) => f.path === nextPath) || null;
+  }
+  function maybeAutoPlayNext() {
+    const next = getNextFileEntry();
+    if (!next) return; // last file (or single-file mode) -> just stop
+    openMdFromFolder(next).then(() => { play(); });
+  }
+
+  function play() {
+    if (!state.frames.length) return;
+    // if at the very end, restart
+    const atEnd = state.idx === state.frames.length - 1 &&
+      state.frameElapsed >= (state.durations[state.idx] || 0) - 0.05;
+    if (atEnd) { renderFrame(0); }
+    state.playing = true;
+    playBtn.textContent = "⏸";
+    speakCurrent();
+  }
+  function pause() {
+    state.playing = false;
+    playBtn.textContent = "▶";
+    state.speechGen++;
+    stopFrameTicker();
+    stopKeepAlive();
+    if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+  }
+  function stopSpeech() {
+    state.playing = false;
+    playBtn.textContent = "▶";
+    state.speechGen++;
+    stopFrameTicker();
+    stopKeepAlive();
+    if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+  }
+  function togglePlay() { state.playing ? pause() : play(); }
+
+  function goTo(idx, keepPlaying) {
+    const wasPlaying = keepPlaying ?? state.playing;
+    pause();
+    renderFrame(idx);
+    state.frameElapsed = 0;
+    updateProgressUI();
+    if (wasPlaying) play();
+  }
+
+  // seek by seconds -> nearest frame start (speech can't resume mid-utterance)
+  function seekSeconds(deltaSec) {
+    const curAbs = (state.starts[state.idx] || 0) + state.frameElapsed;
+    let target = Math.min(Math.max(0, curAbs + deltaSec), state.total);
+    const idx = frameIndexAtTime(target);
+    goTo(idx);
+  }
+  function frameIndexAtTime(t) {
+    let idx = 0;
+    for (let k = 0; k < state.starts.length; k++) {
+      if (t >= state.starts[k]) idx = k; else break;
+    }
+    return idx;
+  }
+
+  // ---------------- Controls wiring ----------------
+  function enableControls(on) {
+    [playBtn, prevBtn, nextBtn, seek].forEach((el) => (el.disabled = !on));
+  }
+  playBtn.addEventListener("click", togglePlay);
+  prevBtn.addEventListener("click", () => goTo(Math.max(0, state.idx - 1)));
+  nextBtn.addEventListener("click", () => goTo(Math.min(state.frames.length - 1, state.idx + 1)));
+
+  seek.addEventListener("input", () => {
+    if (!state.frames.length) return;
+    const t = (parseInt(seek.value, 10) / 1000) * state.total;
+    const idx = frameIndexAtTime(t);
+    // live preview without speaking
+    const wasPlaying = state.playing;
+    pause();
+    renderFrame(idx);
+    state.frameElapsed = 0;
+    seek._wasPlaying = wasPlaying;
+  });
+  seek.addEventListener("change", () => {
+    if (seek._wasPlaying) play();
+  });
+
+  rate.addEventListener("input", () => {
+    state.rate = parseFloat(rate.value);
+    rateVal.textContent = state.rate.toFixed(1) + "x";
+    const wasPlaying = state.playing;
+    buildTimeline();
+    updateProgressUI();
+    if (wasPlaying) { pause(); play(); }
+  });
+
+  // ---------------- Zoom (font size) ----------------
+  const zoomIn = $("zoomIn");
+  const zoomOut = $("zoomOut");
+  const zoomVal = $("zoomVal");
+  function applyZoom() {
+    frameText.style.setProperty("--zoom", state.zoom);
+    zoomVal.textContent = Math.round(state.zoom * 100) + "%";
+  }
+  function setZoom(z) {
+    state.zoom = Math.min(2.5, Math.max(0.6, Math.round(z * 100) / 100));
+    applyZoom();
+  }
+  zoomIn.addEventListener("click", () => setZoom(state.zoom + 0.1));
+  zoomOut.addEventListener("click", () => setZoom(state.zoom - 0.1));
+  applyZoom();
+
+  // keyboard shortcuts
+  document.addEventListener("keydown", (e) => {
+    if (e.target.tagName === "SELECT" || e.target.tagName === "INPUT") return;
+    if (e.code === "Space") { e.preventDefault(); togglePlay(); }
+    else if (e.code === "ArrowLeft") { e.preventDefault(); goTo(Math.max(0, state.idx - 1)); }
+    else if (e.code === "ArrowRight") { e.preventDefault(); goTo(Math.min(state.frames.length - 1, state.idx + 1)); }
+  });
+
+  // cancel speech on unload
+  window.addEventListener("beforeunload", () => {
+    if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+  });
+})();
+</script>
+</body>
+</html>
